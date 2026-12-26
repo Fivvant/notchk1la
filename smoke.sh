@@ -53,7 +53,13 @@ s=open(p).read().replace('@interface KeyPanel','''@interface TestDrag:NSObject
  erase(tab,0);[self refresh];assert([self.subviews.lastObject isKindOfClass:Canvas.class]);
  }
  for(int lang=0;lang<2;lang++){
- english=lang;[self buildMenu];tab=0;[self refresh];
+ english=lang;[self buildMenu];
+ for(int step=0;step<3;step++){
+ [self showGuide:step];assert(guide.visible && !guide.canBecomeKeyWindow);
+ for(NSView *view in guide.contentView.subviews)assert(NSContainsRect(guide.contentView.bounds,view.frame));
+ }
+ [self nextGuide];assert(!guide);
+tab=0;[self refresh];
  assert([[[status.menu itemAtIndex:1] title] containsString:lang?@"Русский":@"English"]);
  assert([[(NSButton*)self.subviews[2] title] isEqual:lang?@"Files":@"Файлы"]);
  }

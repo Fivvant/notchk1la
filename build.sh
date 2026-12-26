@@ -27,8 +27,8 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>notchk1la</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.2.1</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSUIElement</key><true/>
 <key>NSPasteboardUsageDescription</key><string>Для локальной истории скопированных файлов и текста.</string>
 </dict></plist>

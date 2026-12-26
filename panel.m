@@ -295,7 +295,9 @@ static NSArray *files(NSPasteboard *p) {
   NSPanel *panel;
   NSStatusItem *status;
   NSTrackingArea *tracking;
-  BOOL expanded, paused, holding;
+  BOOL expanded, holding;
+  NSPanel *guide;
+  NSInteger guideStep;
   NSInteger change;
   NSUInteger tab;
   CGFloat top;
@@ -353,6 +355,8 @@ static NSArray *files(NSPasteboard *p) {
   english = !english;
   [NSUserDefaults.standardUserDefaults setObject:english ? @"en" : @"ru" forKey:@"UILanguage"];
   [self buildMenu];
+  if (guide)
+    [self showGuide:guideStep];
   [self refresh];
 }
 - (void)buildMenu {
@@ -368,7 +372,6 @@ static NSArray *files(NSPasteboard *p) {
   for (NSArray *pair in @[
          @[ L(@"Открыть notchk1la", @"Open notchk1la"), @"show" ],
          @[ L(@"Настроить вставку по клику…", @"Set up click to paste…"), @"access" ],
-         @[ L(@"Пауза истории", @"Pause history"), @"pause:" ],
          @[ L(@"Запускать при входе", @"Launch at login"), @"login:" ],
          @[ L(@"Очистить историю", @"Clear history"), @"clearHistory" ],
          @[ L(@"Выйти", @"Quit"), @"quit" ]
@@ -377,8 +380,6 @@ static NSArray *files(NSPasteboard *p) {
                                  action:NSSelectorFromString(pair[1])
                           keyEquivalent:@""];
     i.target = self;
-    if (i.action == @selector(pause:))
-      i.state = paused;
     if (i.action == @selector(login:))
       i.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
   }
@@ -409,12 +410,6 @@ static NSArray *files(NSPasteboard *p) {
 }
 - (void)quit {
   [NSApp terminate:nil];
-}
-- (void)pause:(NSMenuItem *)i {
-  paused = !paused;
-  i.state = paused;
-  change = NSPasteboard.generalPasteboard.changeCount;
-  [self refresh];
 }
 - (void)clearHistory {
   erase(1, SIZE_MAX);
@@ -524,8 +519,12 @@ static NSArray *files(NSPasteboard *p) {
   }
 }
 - (void)check:(NSTimer *)timer {
+  if (guide && guideStep != 2 && AXIsProcessTrusted()) {
+    [self showGuide:2];
+    [self refresh];
+  }
   NSPasteboard *p = NSPasteboard.generalPasteboard;
-  if (paused || p.changeCount == change)
+  if (p.changeCount == change)
     return;
   change = p.changeCount;
   for (NSString *t in p.types)
@@ -565,9 +564,140 @@ static NSArray *files(NSPasteboard *p) {
   [self refresh];
 }
 - (void)access {
+  [self openPrivacy];
+  [self showGuide:AXIsProcessTrusted() ? 2 : 0];
+}
+- (void)openPrivacy {
   [NSWorkspace.sharedWorkspace
       openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?"
                                    @"Privacy_Accessibility"]];
+}
+- (void)closeGuide {
+  [guide orderOut:nil];
+  guide = nil;
+}
+- (void)nextGuide {
+  if (guideStep == 2) {
+    [self closeGuide];
+    return;
+  }
+  if (AXIsProcessTrusted()) {
+    [self showGuide:2];
+    return;
+  }
+  if (!guideStep) {
+    [self showGuide:1];
+    return;
+  }
+  [self openPrivacy];
+}
+- (void)guideHelp {
+  if (guideStep == 0) {
+    [NSWorkspace.sharedWorkspace
+        activateFileViewerSelectingURLs:@[ NSBundle.mainBundle.bundleURL ]];
+    [self showGuide:1];
+  } else
+    [self showGuide:0];
+}
+- (void)showGuide:(NSInteger)step {
+  guideStep = step;
+  if (!guide) {
+    NSScreen *screen = panel.screen ?: NSScreen.mainScreen;
+    NSRect area = screen.visibleFrame;
+    guide = [[KeyPanel alloc]
+        initWithContentRect:NSMakeRect(NSMaxX(area) - 372, NSMaxY(area) - 336, 352, 310)
+                  styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    guide.level = NSFloatingWindowLevel;
+    guide.collectionBehavior =
+        NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    guide.hidesOnDeactivate = NO;
+    guide.movableByWindowBackground = YES;
+    guide.opaque = NO;
+    guide.backgroundColor = NSColor.clearColor;
+    guide.hasShadow = YES;
+    guide.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+  }
+  Canvas *v = [[Canvas alloc] initWithFrame:NSMakeRect(0, 0, 352, 310)];
+  guide.contentView = v;
+  v.wantsLayer = YES;
+  v.layer.cornerRadius = 22;
+  v.layer.backgroundColor = rgb(0x162139, .98).CGColor;
+  v.layer.borderColor = rgb(0xffffff, .2).CGColor;
+  v.layer.borderWidth = 1;
+  BOOL done = step == 2;
+  NSColor *accent = rgb(done ? 0x83efc0 : 0x99dbff, 1);
+  label(v, L(@"ВСТАВКА ПО КЛИКУ", @"CLICK TO PASTE"), NSMakeRect(20, 19, 230, 18), 11).textColor =
+      accent;
+  [self button:@"×" in:v rect:NSMakeRect(309, 10, 32, 31) action:@selector(closeGuide)];
+  for (int i = 0; i < 3; i++) {
+    NSView *bar = [[NSView alloc] initWithFrame:NSMakeRect(20 + i * 106, 46, 100, 3)];
+    bar.wantsLayer = YES;
+    bar.layer.cornerRadius = 1.5;
+    bar.layer.backgroundColor = (i <= step ? accent : rgb(0xffffff, .15)).CGColor;
+    [v addSubview:bar];
+  }
+  NSArray *titles = @[
+    L(@"Найди notchk1la", @"Find notchk1la"), L(@"Включи доступ", @"Enable access"),
+    L(@"Вставка настроена", @"Ready to paste")
+  ];
+  NSArray *tips = @[
+    L(@"В разделе «Универсальный доступ» найди приложение. Если его нет, открой Finder кнопкой "
+      @"ниже и перетащи приложение в список.",
+      @"Find the app in Accessibility. If it’s missing, use the button below to reveal it in "
+      @"Finder and drag it into the list."),
+    L(@"Включи переключатель рядом с notchk1la. Если macOS попросит подтверждение, используй Touch "
+      @"ID или пароль Mac. Здесь появится подтверждение.",
+      @"Turn on the switch next to notchk1la. Confirm with Touch ID or your Mac password if "
+      @"prompted. This window will update automatically."),
+    L(@"Поставь курсор в поле ввода. Открой «Буфер» у чёлки и нажми на карточку. Если поле не "
+      @"поддерживает вставку, нажми ⌘V.",
+      @"Focus a text field, open Clips at the notch and click a card. If the field doesn’t support "
+      @"automatic paste, press ⌘V.")
+  ];
+  label(v, titles[step], NSMakeRect(20, 63, 312, 28), 20).textColor = NSColor.whiteColor;
+  NSTextField *body = [NSTextField wrappingLabelWithString:tips[step]];
+  body.font = [NSFont systemFontOfSize:13];
+  body.textColor = rgb(0xdce7fb, 1);
+  body.frame = NSMakeRect(20, 99, 312, 78);
+  [v addSubview:body];
+  Canvas *sample = [[Canvas alloc] initWithFrame:NSMakeRect(20, 180, 312, 52)];
+  sample.wantsLayer = YES;
+  sample.layer.backgroundColor = rgb(0xffffff, .09).CGColor;
+  sample.layer.cornerRadius = 13;
+  [v addSubview:sample];
+  NSImageView *icon = [NSImageView imageViewWithImage:NSApp.applicationIconImage];
+  icon.frame = NSMakeRect(8, 5, 42, 42);
+  [sample addSubview:icon];
+  label(sample, @"notchk1la", NSMakeRect(57, 16, 148, 22), 15);
+  if (done)
+    label(sample, L(@"✓ Доступ есть", @"✓ Enabled"), NSMakeRect(201, 17, 109, 20), 13).textColor =
+        accent;
+  else {
+    NSSwitch *toggle = [[NSSwitch alloc] initWithFrame:NSMakeRect(256, 10, 45, 32)];
+    toggle.enabled = NO;
+    toggle.state = step == 1;
+    [sample addSubview:toggle];
+    label(sample, step ? L(@"Включить →", @"Turn on →") : L(@"Найти →", @"Find →"),
+          NSMakeRect(169, 17, 86, 20), 12)
+        .textColor = accent;
+  }
+  if (!done)
+    [self button:step ? L(@"← Назад", @"← Back") : L(@"Показать в Finder", @"Show in Finder")
+              in:v
+            rect:NSMakeRect(15, 252, 144, 36)
+          action:@selector(guideHelp)];
+  NSButton *next = [self button:done   ? L(@"Готово", @"Done")
+                                : step ? L(@"К настройкам ↗", @"Open Settings ↗")
+                                       : L(@"Нашёл →", @"Found it →")
+                             in:v
+                           rect:NSMakeRect(done ? 20 : 164, 252, done ? 312 : 168, 36)
+                         action:@selector(nextGuide)];
+  next.layer.backgroundColor = accent.CGColor;
+  next.contentTintColor = rgb(0x13233a, 1);
+  ((HoverButton *)next).selectedTab = YES;
+  [guide orderFrontRegardless];
 }
 static id attribute(AXUIElementRef element, NSString *name) {
   CFTypeRef value = NULL;
@@ -655,8 +785,7 @@ static BOOL editable(AXUIElementRef field) {
   tint.alphaValue = clear ? .73 : .32;
   [self addSubview:tint];
   for (int k = 0; k < 2; k++) {
-    NSButton *b = [self button:k ? (paused ? L(@"Буфер Ⅱ", @"Clips Ⅱ") : L(@"Буфер", @"Clips"))
-                                 : L(@"Файлы", @"Files")
+    NSButton *b = [self button:k ? L(@"Буфер", @"Clips") : L(@"Файлы", @"Files")
                             in:self
                           rect:NSMakeRect(14 + 86 * k, top + 7, 82, 29)
                         action:@selector(selectTab:)];
