@@ -5,6 +5,8 @@ extern void add(size_t, bool, const char *);
 extern size_t count(size_t);
 extern const char *read_item(size_t, size_t, bool *);
 extern void erase(size_t, size_t);
+static BOOL english;
+static NSString *L(NSString *ru, NSString *en) { return english ? en : ru; }
 @interface Canvas : NSView
 @end
 @implementation Canvas
@@ -331,27 +333,10 @@ static NSArray *files(NSPasteboard *p) {
   status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
   status.button.image = [NSImage imageWithSystemSymbolName:@"tray"
                                   accessibilityDescription:@"notchk1la"];
-  NSMenu *m = [NSMenu new];
-  status.menu = m;
-  if (@available(macOS 26.0, *)) {
-    NSMenuItem *style = [m addItemWithTitle:@"Более прозрачное стекло"
-                                     action:@selector(toggleGlass:)
-                              keyEquivalent:@""];
-    style.target = self;
-    style.state = [NSUserDefaults.standardUserDefaults boolForKey:@"clearGlass"];
-  }
-  for (NSArray *pair in @[
-         @[ @"Открыть notchk1la", @"show" ], @[ @"Настроить вставку по клику…", @"access" ],
-         @[ @"Пауза истории", @"pause:" ], @[ @"Запускать при входе", @"login:" ],
-         @[ @"Очистить историю", @"clearHistory" ], @[ @"Выйти", @"quit" ]
-       ]) {
-    NSMenuItem *i = [m addItemWithTitle:pair[0]
-                                 action:NSSelectorFromString(pair[1])
-                          keyEquivalent:@""];
-    i.target = self;
-    if (i.action == @selector(login:))
-      i.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
-  }
+  NSString *language = [NSUserDefaults.standardUserDefaults stringForKey:@"UILanguage"]
+                           ?: NSLocale.preferredLanguages.firstObject;
+  english = ![language hasPrefix:@"ru"];
+  [self buildMenu];
   change = -1;
   [self check:nil];
   NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.5
@@ -363,6 +348,45 @@ static NSArray *files(NSPasteboard *p) {
   [self place];
   [panel orderFrontRegardless];
   [self show];
+}
+- (void)changeLanguage:(NSMenuItem *)item {
+  english = !english;
+  [NSUserDefaults.standardUserDefaults setObject:english ? @"en" : @"ru" forKey:@"UILanguage"];
+  [self buildMenu];
+  [self refresh];
+}
+- (void)buildMenu {
+  NSMenu *m = [NSMenu new];
+  status.menu = m;
+  if (@available(macOS 26.0, *)) {
+    NSMenuItem *style = [m addItemWithTitle:L(@"Более прозрачное стекло", @"More transparent glass")
+                                     action:@selector(toggleGlass:)
+                              keyEquivalent:@""];
+    style.target = self;
+    style.state = [NSUserDefaults.standardUserDefaults boolForKey:@"clearGlass"];
+  }
+  for (NSArray *pair in @[
+         @[ L(@"Открыть notchk1la", @"Open notchk1la"), @"show" ],
+         @[ L(@"Настроить вставку по клику…", @"Set up click to paste…"), @"access" ],
+         @[ L(@"Пауза истории", @"Pause history"), @"pause:" ],
+         @[ L(@"Запускать при входе", @"Launch at login"), @"login:" ],
+         @[ L(@"Очистить историю", @"Clear history"), @"clearHistory" ],
+         @[ L(@"Выйти", @"Quit"), @"quit" ]
+       ]) {
+    NSMenuItem *i = [m addItemWithTitle:pair[0]
+                                 action:NSSelectorFromString(pair[1])
+                          keyEquivalent:@""];
+    i.target = self;
+    if (i.action == @selector(pause:))
+      i.state = paused;
+    if (i.action == @selector(login:))
+      i.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
+  }
+  NSMenuItem *lang = [m insertItemWithTitle:L(@"Language · English", @"Язык · Русский")
+                                     action:@selector(changeLanguage:)
+                              keyEquivalent:@""
+                                    atIndex:1];
+  lang.target = self;
 }
 - (void)toggleGlass:(NSMenuItem *)item {
   item.state = !item.state;
@@ -573,16 +597,17 @@ static BOOL editable(AXUIElementRef field) {
   change = p.changeCount;
   NSTextField *hint = [self viewWithTag:444];
   [[self viewWithTag:445] removeFromSuperview];
-  hint.stringValue = @"Скопировано";
+  hint.stringValue = L(@"Скопировано", @"Copied");
   if (!AXIsProcessTrusted()) {
     hint.stringValue = @"";
-    NSButton *link = [self button:@"Универсальный доступ ↗"
+    NSButton *link = [self button:L(@"Универсальный доступ ↗", @"Accessibility ↗")
                                in:self
                              rect:NSMakeRect(194, top + 7, 215, 29)
                            action:@selector(access)];
     link.tag = 445;
     link.toolTip =
-        @"Скопировано. Для вставки включите notchk1la в настройках универсального доступа.";
+        L(@"Скопировано. Для вставки включите notchk1la в настройках универсального доступа.",
+          @"Copied. Enable notchk1la in Accessibility settings to paste.");
     [self access];
     return;
   }
@@ -601,7 +626,7 @@ static BOOL editable(AXUIElementRef field) {
       CGEventPostToPid(pid, key);
       CFRelease(key);
     }
-    hint.stringValue = @"Отправлено ⌘V";
+    hint.stringValue = L(@"Отправлено ⌘V", @"Sent ⌘V");
   }
   CFRelease(app);
 }
@@ -630,7 +655,8 @@ static BOOL editable(AXUIElementRef field) {
   tint.alphaValue = clear ? .73 : .32;
   [self addSubview:tint];
   for (int k = 0; k < 2; k++) {
-    NSButton *b = [self button:k ? (paused ? @"Буфер Ⅱ" : @"Буфер") : @"Файлы"
+    NSButton *b = [self button:k ? (paused ? L(@"Буфер Ⅱ", @"Clips Ⅱ") : L(@"Буфер", @"Clips"))
+                                 : L(@"Файлы", @"Files")
                             in:self
                           rect:NSMakeRect(14 + 86 * k, top + 7, 82, 29)
                         action:@selector(selectTab:)];
@@ -653,7 +679,7 @@ static BOOL editable(AXUIElementRef field) {
                                 action:@selector(remove:)];
   clearButton.tag = -1;
   clearButton.enabled = n > 0;
-  clearButton.toolTip = @"Очистить вкладку";
+  clearButton.toolTip = L(@"Очистить вкладку", @"Clear tab");
   clearButton.image = [NSImage imageWithSystemSymbolName:@"trash"
                                 accessibilityDescription:clearButton.toolTip];
   clearButton.imagePosition = NSImageOnly;
@@ -677,7 +703,9 @@ static BOOL editable(AXUIElementRef field) {
     doc.wantsLayer = YES;
     doc.layer.cornerRadius = 13;
     doc.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:.09].CGColor;
-    label(doc, tab ? @"Скопируйте текст или файл" : @"＋   Перетащите файлы сюда",
+    label(doc,
+          tab ? L(@"Скопируйте текст или файл", @"Copy text or a file")
+              : L(@"＋   Перетащите файлы сюда", @"＋   Drop files here"),
           NSMakeRect(0, 65, 434, 22), 14)
         .alignment = NSTextAlignmentCenter;
   }
@@ -685,7 +713,8 @@ static BOOL editable(AXUIElementRef field) {
   for (NSUInteger i = 0; i < n; i++) {
     bool file;
     NSString *s = @(read_item(tab, i, &file));
-    Row *row = [[Row alloc] initWithFrame:NSMakeRect((i % 5) * 88, (i / 5) * 79, 81, 72)];
+    Row *row =
+        [[Row alloc] initWithFrame:NSMakeRect((i % 5) * (n > 10 ? 83 : 88), (i / 5) * 79, 81, 72)];
     [doc addSubview:row];
     row.wantsLayer = YES;
     row.layer.cornerRadius = 13;
@@ -697,7 +726,10 @@ static BOOL editable(AXUIElementRef field) {
       [weakSelf deliver:value];
     };
     NSString *name =
-        file ? s.lastPathComponent : [s stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+        file ? s.lastPathComponent
+             : [[s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+                   stringByReplacingOccurrencesOfString:@"\n"
+                                             withString:@" "];
     row.fullText = file ? s.lastPathComponent : s;
     Preview *preview = [[Preview alloc] initWithFrame:NSMakeRect(26, 9, 30, 36)];
     NSString *ext = s.pathExtension.uppercaseString;

@@ -11,6 +11,9 @@ fn insert(list: &mut Vec<Item>, item: Item) {
     if item.value.as_bytes().len() > 65536 || item.value.as_bytes().is_empty() {
         return;
     }
+    if !item.file && item.value.to_string_lossy().trim().is_empty() {
+        return;
+    }
     list.retain(|i| i != &item);
     list.insert(0, item);
     list.truncate(50);
@@ -81,4 +84,20 @@ fn history() {
     );
     assert_eq!(v.len(), 50);
     assert_eq!(v[0].value.as_bytes(), b"20");
+}
+
+#[test]
+fn skip_blank_only() {
+    let mut list = Vec::new();
+    for text in [" ", "\t\r\n", "\u{a0}\u{2003}", "  code\n"] {
+        insert(
+            &mut list,
+            Item {
+                file: false,
+                value: CString::new(text).unwrap(),
+            },
+        );
+    }
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].value.as_bytes(), b"  code\n");
 }

@@ -1,15 +1,25 @@
+**Русский** · [English](README.en.md)
+
 <div align="center">
   <img src="assets/icon.png" width="136" alt="Белый котёнок выглядывает из синего лотка">
   <h1>notchk1la</h1>
   <p><strong>Файлы и история буфера обмена у чёлки MacBook</strong></p>
-  <p>macOS · Rust · AppKit · Русский интерфейс</p>
-  <img src="assets/shelf.png" width="462" alt="Два ряда карточек с документами, архивами и фотографиями">
+  <p>macOS · Rust · AppKit · RU / EN · MIT</p>
+  <img src="assets/demo.gif" width="576" alt="Демонстрация полки и истории буфера обмена">
   <p><a href="#install">Сборка</a> · <a href="#usage">Как пользоваться</a> · <a href="#privacy">Данные и доступ</a></p>
 </div>
 
 Перетащи несколько документов из Finder к верхнему краю экрана. Открой чат и забери файлы с полки. Если к сообщению нужна ссылка, которую ты скопировал раньше, она будет рядом во вкладке **Буфер**.
 
 <a id="install"></a>
+## Установка
+
+**[Скачать DMG для Apple Silicon](https://github.com/K1la0000/notchk1la/releases/download/v0.2.0/notchk1la-0.2.0-arm64.dmg)** · [Релиз и SHA-256](https://github.com/K1la0000/notchk1la/releases/tag/v0.2.0)
+
+Открой образ, перетащи приложение в Applications и запусти его оттуда. Сборка рассчитана на macOS 13 и новее, проверена на macOS 27. Приложение подписано локально и не прошло нотариальное заверение Apple. macOS может заблокировать первый запуск. Альтернативный вариант — собрать проект самостоятельно.
+
+Язык выбирается по настройкам системы. Чтобы переключиться на английский, нажми значок лотка в строке меню и выбери **Language · English**.
+
 ## Сборка на Mac
 
 Понадобятся [Rust с Cargo](https://rustup.rs/) и инструменты Apple с SDK macOS 26 или новее. Для установки Command Line Tools выполни `xcode-select --install`. Проект проверен на Apple Silicon с macOS 27.
@@ -53,3 +63,5 @@ bash smoke.sh
 ```
 
 Второй тест использует Python 3 и графический сеанс macOS. Он проверяет карточки, перетаскивание и подсказки на тестовом буфере обмена.
+
+[Лицензия MIT](LICENSE) · © 2026 K1la0000

@@ -27,6 +27,7 @@ s=open(p).read().replace('@interface KeyPanel','''@interface TestDrag:NSObject
  NSScrollView *grid=self.subviews.lastObject;
  assert(grid.hasVerticalScroller && grid.frame.size.height==151);
  NSView *doc=grid.documentView;
+ assert(NSMaxX(doc.subviews[4].frame)+18<=grid.frame.size.width);
  assert(doc.subviews[10].frame.origin.y==158);
  Row *card=(Row*)doc.subviews[0];assert([card.fullText isEqual:@"File10.pdf"]);
  [card hover:YES];[card hover:NO];[card presentInfo];assert(card.bubble.visible && card.bubble.ignoresMouseEvents);
@@ -50,6 +51,11 @@ s=open(p).read().replace('@interface KeyPanel','''@interface TestDrag:NSObject
  if(j<=10)for(NSView *child in v.subviews)assert(NSContainsRect(v.bounds,child.frame));
  }
  erase(tab,0);[self refresh];assert([self.subviews.lastObject isKindOfClass:Canvas.class]);
+ }
+ for(int lang=0;lang<2;lang++){
+ english=lang;[self buildMenu];tab=0;[self refresh];
+ assert([[[status.menu itemAtIndex:1] title] containsString:lang?@"Русский":@"English"]);
+ assert([[(NSButton*)self.subviews[2] title] isEqual:lang?@"Files":@"Файлы"]);
  }
  [p releaseGlobally];fprintf(stderr,"drop, paste, history OK");exit(0);
  change = -1;''').replace('if (!AXIsProcessTrusted()) {','if(YES){').replace('- (void)access {','- (void)access {self.alphaValue=.75;return;').replace('NSPasteboard.generalPasteboard','testBoard').replace('#import <ServiceManagement/ServiceManagement.h>','#import <ServiceManagement/ServiceManagement.h>\nstatic NSPasteboard *testBoard;').replace('drag.draggingPasteboard=p;', 'testBoard=p;drag.draggingPasteboard=p;change=-1;')
