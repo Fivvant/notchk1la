@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <linearGradient id="bg" x2=".8" y2="1"><stop stop-color="#324b83"/><stop offset=".48" stop-color="#172345"/><stop offset="1" stop-color="#080c21"/></linearGradient>
+ <linearGradient id="paper" x2=".9" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#85eaff"/></linearGradient>
+ <linearGradient id="tray" x2="1" y2=".6"><stop stop-color="#75f4ff"/><stop offset=".48" stop-color="#529fff"/><stop offset="1" stop-color="#9562ff"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#517aff"/><stop offset="1" stop-color="#546bff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="190" fill="url(#bg)" stroke="#586990" stroke-width="5"/>
+<circle cx="512" cy="520" r="390" fill="url(#glow)"/>
+<path d="M338 98h348v21q0 63-63 63H401q-63 0-63-63Z" fill="#060a1b"/>
+<circle cx="512" cy="139" r="12" fill="#36466c"/>
+<path fill="url(#paper)" d="M253 451Q216 221 272 248Q329 262 407 329Q512 302 617 329Q695 262 752 248Q808 221 771 451C863 591 746 695 512 695S161 591 253 451"/>
+<path fill="#f3a5cc" d="M286 412L275 295Q322 316 368 351ZM738 412L749 295Q702 316 656 351Z"/>
+<g fill="#121e40">
+<ellipse cx="390" cy="483" rx="33" ry="43"/><ellipse cx="634" cy="483" rx="33" ry="43"/>
+<path d="M492 500Q512 492 532 500Q540 507 512 529Q484 507 492 500"/>
+</g>
+<g fill="white"><circle cx="382" cy="468" r="11"/><circle cx="626" cy="468" r="11"/></g>
+<path d="M468 538Q489 559 512 527Q535 559 556 538" fill="none" stroke="#121e40" stroke-width="13" stroke-linecap="round"/>
+<g fill="#ff9ec1"><ellipse cx="319" cy="537" rx="35" ry="15"/><ellipse cx="705" cy="537" rx="35" ry="15"/></g>
+<path d="M216 593h168q23 0 35 28l10 23q9 21 39 21h88q30 0 39-21l10-23q12-28 35-28h168v118q0 67-67 67H283q-67 0-67-67Z" fill="url(#tray)" stroke="#ccfaff" stroke-opacity=".62" stroke-width="6" stroke-linejoin="round"/>
+<g fill="url(#paper)" stroke="#97ccf6" stroke-width="4">
+<rect x="272" y="564" width="118" height="93" rx="45"/><rect x="634" y="564" width="118" height="93" rx="45"/></g>
+<path d="M313 653v-21m36 21v-21m326 21v-21m36 21v-21" stroke="#6eacdc" stroke-width="7" stroke-linecap="round"/>
+</svg>

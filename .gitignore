@@ -1,0 +1,6 @@
+/target/
+/*.app/
+.DS_Store
+/Designs.html
+/Glass.html
+/Preview.png
