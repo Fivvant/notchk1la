@@ -15,6 +15,17 @@ s=open(p).read().replace('@interface KeyPanel','''@interface TestDrag:NSObject
 -(NSDragOperation)draggingSourceOperationMask{return NSDragOperationCopy;}
 @end
 @interface KeyPanel''').replace(' change = -1;', ''' [self place];
+ for(int pass=0;pass<6;pass++){
+ testPoint=NSMakePoint(NSMidX(panel.frame),NSMaxY(panel.frame));
+ [self trackHover];NSTimer *first=hoverTimer;assert(first);
+ testPoint.x+=40;[self trackHover];assert(first==hoverTimer);
+ if(pass%2==0){
+ testPoint=NSZeroPoint;[self mouseExited:nil];assert(!hoverTimer);
+ [self hoverOpen:first];assert(!expanded);
+ }else{
+ [first fire];assert(expanded);testPoint=NSZeroPoint;[self closeIfOutside];assert(!expanded);
+ }
+ }
  TestDrag *drag=[TestDrag new];
  NSPasteboard *p=[NSPasteboard pasteboardWithUniqueName];drag.draggingPasteboard=p;
  assert(([p writeObjects:@[[NSURL fileURLWithPath:@"/tmp/a.txt"],[NSURL fileURLWithPath:@"/tmp/b.txt"]]]));
@@ -63,8 +74,47 @@ tab=0;[self refresh];
  assert([[[status.menu itemAtIndex:1] title] containsString:lang?@"Русский":@"English"]);
  assert([[(NSButton*)self.subviews[2] title] isEqual:lang?@"Files":@"Файлы"]);
  }
+ erase(0,SIZE_MAX);tab=0;
+ add(0,true,"/tmp/Plan.pdf");[self refresh];
+ doc=self.subviews.lastObject;card=(Row*)doc.subviews[0];
+ NSButton *pin=(NSButton*)card.subviews.lastObject;
+ NSButton *remove=(NSButton*)card.subviews[card.subviews.count-2];
+ assert(NSMidY(pin.frame)==NSMidY(remove.frame));
+ assert(NSMinX(pin.frame)==4 && NSWidth(card.bounds)-NSMaxX(remove.frame)==4);
+ assert(pin.action==@selector(pinFile:));[self pinFile:pin];
+ assert(pins.count==1 && count(0)==0);
+ pins=[[NSUserDefaults.standardUserDefaults stringArrayForKey:@"PinnedPaths"] mutableCopy];
+ assert([pins.firstObject isEqual:@"/tmp/Plan.pdf"]);
+ add(0,true,"/tmp/Other.pdf");[self refresh];
+ doc=self.subviews.lastObject;card=(Row*)doc.subviews[0];assert([card.fullText isEqual:@"Plan.pdf"]);
+ assert(doc.subviews[1].frame.origin.x==88);
+ [self pinFile:(NSButton*)card.subviews.lastObject];assert(!pins.count && count(0)==2);
+ erase(1,SIZE_MAX);tab=1;
+ NSBitmapImageRep *sample=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:32 pixelsHigh:32 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+ [p clearContents];[p setData:[sample representationUsingType:NSBitmapImageFileTypePNG properties:@{}] forType:NSPasteboardTypePNG];
+ [self check:nil];assert(captures.count==1 && count(1)==1);
+ NSString *path=captures.anyObject;assert(mediaFrame([NSURL fileURLWithPath:path],NO,144));
+ doc=self.subviews.lastObject;card=(Row*)doc.subviews[0];[self pinFile:(NSButton*)card.subviews.lastObject];
+ doc=self.subviews.lastObject;card=(Row*)doc.subviews[0];
+ card.thumb=mediaFrame([NSURL fileURLWithPath:path],NO,144);
+ [self refresh];doc=self.subviews.lastObject;card=(Row*)doc.subviews[0];assert(card.thumb!=nil);
+ [self clearHistory];[self pruneImages:YES];assert([NSFileManager.defaultManager fileExistsAtPath:path]);
+ doc=self.subviews.lastObject;card=(Row*)doc.subviews[0];[self pinFile:(NSButton*)card.subviews.lastObject];
+ [self pruneImages:YES];assert(![NSFileManager.defaultManager fileExistsAtPath:path]);
+ erase(0,SIZE_MAX);erase(1,SIZE_MAX);tab=1;
+ add(1,false,"Test link");add(1,true,"/tmp/example.pdf");[self refresh];
+ doc=self.subviews.lastObject;card=(Row*)doc.subviews[1];[self pinFile:(NSButton*)card.subviews.lastObject];
+ assert(textPins.count==1 && count(1)==1);
+ [self pinAllFiles];assert(pins.count==1 && tab==0);
+ tab=1;[self refresh];doc=self.subviews.lastObject;card=(Row*)doc.subviews[0];
+ [self pinFile:(NSButton*)card.subviews.lastObject];assert(textPins.count==0);
+ tab=0;for(int j=0;j<20;j++)add(0,true,[NSString stringWithFormat:@"/tmp/batch%d.png",j].UTF8String);
+ [self pinAllFiles];assert(pins.count==21 && count(0)==0);
+ [pins removeAllObjects];[self savePins];
  [p releaseGlobally];fprintf(stderr,"drop, paste, history OK");exit(0);
  change = -1;''').replace('if (!AXIsProcessTrusted()) {','if(YES){').replace('- (void)access {','- (void)access {self.alphaValue=.75;return;').replace('NSPasteboard.generalPasteboard','testBoard').replace('#import <ServiceManagement/ServiceManagement.h>','#import <ServiceManagement/ServiceManagement.h>\nstatic NSPasteboard *testBoard;').replace('drag.draggingPasteboard=p;', 'testBoard=p;drag.draggingPasteboard=p;change=-1;')
+s=s.replace('"PinnedText"','"SmokePinnedText"').replace('"PinnedPaths"', '"SmokePinnedPaths"')
+s=s.replace("NSPoint p = NSEvent.mouseLocation;", "NSPoint p = testPoint;").replace("static NSPasteboard *testBoard;", "static NSPoint testPoint; static NSPasteboard *testBoard;").replace('[NSUserDefaults.standardUserDefaults boolForKey:@"DisableHover"]','NO').replace("NSEvent.pressedMouseButtons","0")
 open(p,'w').write(s)
 PY
 cargo run

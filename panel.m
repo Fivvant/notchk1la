@@ -1,5 +1,7 @@
+#import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <ImageIO/ImageIO.h>
 #import <ServiceManagement/ServiceManagement.h>
 extern void add(size_t, bool, const char *);
 extern size_t count(size_t);
@@ -82,16 +84,178 @@ static NSString *L(NSString *ru, NSString *en) { return english ? en : ru; }
   }
 }
 @end
+static NSImage *mediaFrame(NSURL *url, BOOL movie, int pixels) {
+  CGImageRef frame = NULL;
+  if (movie) {
+    AVAssetImageGenerator *generator =
+        [[AVAssetImageGenerator alloc] initWithAsset:[AVURLAsset URLAssetWithURL:url options:nil]];
+    generator.appliesPreferredTrackTransform = YES;
+    generator.maximumSize = CGSizeMake(pixels, pixels);
+    frame = [generator copyCGImageAtTime:kCMTimeZero actualTime:NULL error:NULL];
+  } else {
+    CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (src) {
+      frame = CGImageSourceCreateThumbnailAtIndex(
+          src, 0, (__bridge CFDictionaryRef) @{
+            (id)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+            (id)kCGImageSourceCreateThumbnailWithTransform : @YES,
+            (id)kCGImageSourceShouldCacheImmediately : @YES,
+            (id)kCGImageSourceThumbnailMaxPixelSize : @(pixels)
+          });
+      CFRelease(src);
+    }
+  }
+  if (!frame)
+    return nil;
+  NSImage *result = [[NSImage alloc] initWithCGImage:frame size:NSZeroSize];
+  CGImageRelease(frame);
+  return result;
+}
+static NSOperationQueue *mediaQueue(void) {
+  static NSOperationQueue *q;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    q = [NSOperationQueue new];
+    q.maxConcurrentOperationCount = 2;
+    q.qualityOfService = NSQualityOfServiceUserInitiated;
+  });
+  return q;
+}
 @interface Row : Canvas <NSDraggingSource>
 @property id<NSPasteboardWriting> value;
 @property(copy) NSString *fullText;
 @property NSTrackingArea *hoverArea;
+@property NSImage *thumb;
+@property AVPlayer *player;
+@property AVPlayerLooper *looper;
+@property BOOL movie;
 @property NSPanel *bubble;
 @property NSScrollView *reader;
 
 @property(copy) void (^copyAction)(id);
 @end
 @implementation Row
+- (void)applyImage:(NSImage *)img icon:(Preview *)icon {
+  Row *row = self;
+  BOOL movie = _movie;
+  row.thumb = img;
+  icon.hidden = YES;
+  NSImageView *iv = [NSImageView imageViewWithImage:img];
+  iv.frame = NSMakeRect(22, 6, 37, 41);
+  iv.wantsLayer = YES;
+  iv.layer.cornerRadius = 6;
+  iv.layer.masksToBounds = YES;
+  iv.imageScaling = NSImageScaleProportionallyUpOrDown;
+  [row addSubview:iv positioned:NSWindowBelow relativeTo:icon];
+  if (movie) {
+    NSTextField *badge = [NSTextField labelWithString:@"▶"];
+    badge.frame = NSMakeRect(32, 18, 17, 17);
+    badge.font = [NSFont systemFontOfSize:11];
+    badge.alignment = NSTextAlignmentCenter;
+    badge.textColor = NSColor.whiteColor;
+    badge.wantsLayer = YES;
+    badge.layer.backgroundColor = rgb(0x000000, .62).CGColor;
+    badge.layer.cornerRadius = 8;
+    [row addSubview:badge];
+  }
+  if (row.bubble) {
+    [row hideInfo];
+    [row presentInfo];
+  }
+}
+- (void)prepareMedia:(NSURL *)url fallback:(Preview *)icon cached:(NSImage *)cached {
+  NSString *ext = url.pathExtension.lowercaseString;
+  BOOL movie = [@[ @"mov", @"mp4", @"m4v", @"avi", @"webm", @"mkv" ] containsObject:ext];
+  if (!movie && ![@[
+        @"jpg", @"jpeg", @"heic", @"heif", @"png", @"gif", @"webp", @"avif", @"tiff", @"tif",
+        @"bmp", @"dng"
+      ] containsObject:ext])
+    return;
+  _movie = movie;
+  if (cached) {
+    [self applyImage:cached icon:icon];
+    return;
+  }
+  __weak Row *weak = self;
+  [mediaQueue() addOperationWithBlock:^{
+    @autoreleasepool {
+      if (!weak)
+        return;
+      NSImage *img = mediaFrame(url, movie, 144);
+      if (!img)
+        return;
+      [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+        Row *row = weak;
+        if (!row || !row.window)
+          return;
+        [row applyImage:img icon:icon];
+      }];
+    }
+  }];
+}
+- (void)presentMedia {
+  NSRect anchor = self.window.frame;
+  NSSize size = _thumb.size;
+  CGFloat scale = MIN(400 / size.width, 260 / size.height);
+  CGFloat w = MAX(224, ceil(size.width * scale) + 20), h = ceil(size.height * scale) + 46;
+  _bubble = [[NSPanel alloc]
+      initWithContentRect:NSMakeRect(NSMidX(anchor) - w / 2, NSMinY(anchor) - h - 8, w, h)
+                styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                  backing:NSBackingStoreBuffered
+                    defer:NO];
+  _bubble.opaque = NO;
+  _bubble.backgroundColor = NSColor.clearColor;
+  _bubble.ignoresMouseEvents = YES;
+  _bubble.level = self.window.level + 1;
+  _bubble.hidesOnDeactivate = NO;
+  _bubble.collectionBehavior = self.window.collectionBehavior;
+  NSView *base = _bubble.contentView;
+  base.wantsLayer = YES;
+  base.layer.cornerRadius = 16;
+  base.layer.backgroundColor = rgb(0x101827, .98).CGColor;
+  NSTextField *caption = [NSTextField labelWithString:_fullText];
+  caption.frame = NSMakeRect(10, 9, w - 20, 18);
+  caption.textColor = NSColor.whiteColor;
+  caption.alignment = NSTextAlignmentCenter;
+  caption.lineBreakMode = NSLineBreakByTruncatingMiddle;
+  [base addSubview:caption];
+  NSRect mediaRect = NSMakeRect(10, 36, w - 20, h - 46);
+  NSURL *url = (NSURL *)_value;
+  if (_movie) {
+    AVQueuePlayer *queue = [AVQueuePlayer queuePlayerWithItems:@[]];
+    queue.muted = YES;
+    queue.volume = 0;
+    _player = queue;
+    _looper = [AVPlayerLooper playerLooperWithPlayer:queue
+                                        templateItem:[AVPlayerItem playerItemWithURL:url]];
+    AVPlayerLayer *video = [AVPlayerLayer playerLayerWithPlayer:queue];
+    video.videoGravity = AVLayerVideoGravityResizeAspect;
+    NSView *host = [[NSView alloc] initWithFrame:mediaRect];
+    host.layer = video;
+    host.wantsLayer = YES;
+    [base addSubview:host];
+  } else {
+    NSImageView *iv = [NSImageView imageViewWithImage:_thumb];
+    iv.frame = mediaRect;
+    iv.imageScaling = NSImageScaleProportionallyUpOrDown;
+    [base addSubview:iv];
+    __weak NSImageView *weak = iv;
+    [mediaQueue() addOperationWithBlock:^{
+      @autoreleasepool {
+        if (!weak)
+          return;
+        NSImage *large = mediaFrame(url, NO, 840);
+        if (large)
+          [[NSOperationQueue mainQueue] addOperationWithBlock:^{
+            weak.image = large;
+          }];
+      }
+    }];
+  }
+  [_bubble orderFrontRegardless];
+  [_player play];
+}
+
 - (void)updateTrackingAreas {
   [super updateTrackingAreas];
   if (_hoverArea)
@@ -111,6 +275,10 @@ static NSString *L(NSString *ru, NSString *en) { return english ? en : ru; }
                                                   name:NSViewBoundsDidChangeNotification
                                                 object:_reader.contentView];
 
+  [_player pause];
+  [_looper disableLooping];
+  _looper = nil;
+  _player = nil;
   [_bubble orderOut:nil];
   _bubble = nil;
   _reader = nil;
@@ -153,6 +321,10 @@ static NSString *L(NSString *ru, NSString *en) { return english ? en : ru; }
   [self presentInfo];
 }
 - (void)presentInfo {
+  if (_thumb) {
+    [self presentMedia];
+    return;
+  }
   NSRect anchor = self.window.frame;
   NSFont *font = [NSFont systemFontOfSize:13];
   NSDictionary *attrs =
@@ -296,6 +468,10 @@ static NSArray *files(NSPasteboard *p) {
   NSStatusItem *status;
   NSTrackingArea *tracking;
   BOOL expanded, holding;
+  NSMutableArray<NSString *> *pins, *textPins;
+  NSMutableDictionary<NSString *, NSImage *> *sessionImages;
+  NSTimer *hoverTimer;
+  NSMutableSet<NSString *> *captures;
   NSPanel *guide;
   NSInteger guideStep;
   NSInteger change;
@@ -310,6 +486,7 @@ static NSArray *files(NSPasteboard *p) {
                 styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                   backing:NSBackingStoreBuffered
                     defer:NO];
+  panel.acceptsMouseMovedEvents = YES;
   panel.hasShadow = NO;
   panel.opaque = NO;
   panel.backgroundColor = NSColor.clearColor;
@@ -324,14 +501,6 @@ static NSArray *files(NSPasteboard *p) {
   self.layer.cornerRadius = 25;
   self.layer.maskedCorners = 12;
   [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL, @"NSFilenamesPboardType" ]];
-  [NSEvent
-      addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDragged
-                                    handler:^(NSEvent *e) {
-                                      if (!self->expanded &&
-                                          NSPointInRect(NSEvent.mouseLocation,
-                                                        NSInsetRect(self->panel.frame, -65, -46)))
-                                        [self show];
-                                    }];
   status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
   status.button.image = [NSImage imageWithSystemSymbolName:@"tray"
                                   accessibilityDescription:@"notchk1la"];
@@ -339,6 +508,14 @@ static NSArray *files(NSPasteboard *p) {
                            ?: NSLocale.preferredLanguages.firstObject;
   english = ![language hasPrefix:@"ru"];
   [self buildMenu];
+  textPins = [[NSUserDefaults.standardUserDefaults stringArrayForKey:@"PinnedText"] mutableCopy]
+                 ?: [NSMutableArray array];
+  pins = [[NSUserDefaults.standardUserDefaults stringArrayForKey:@"PinnedPaths"] mutableCopy]
+             ?: [NSMutableArray array];
+  captures = [NSMutableSet set];
+  for (NSString *path in pins)
+    if ([path.stringByDeletingLastPathComponent isEqual:[self captureDir]])
+      [captures addObject:path];
   change = -1;
   [self check:nil];
   NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.5
@@ -349,7 +526,6 @@ static NSArray *files(NSPasteboard *p) {
   timer.tolerance = .1;
   [self place];
   [panel orderFrontRegardless];
-  [self show];
 }
 - (void)changeLanguage:(NSMenuItem *)item {
   english = !english;
@@ -358,6 +534,11 @@ static NSArray *files(NSPasteboard *p) {
   if (guide)
     [self showGuide:guideStep];
   [self refresh];
+}
+- (void)toggleHover:(NSMenuItem *)item {
+  item.state = !item.state;
+  [self cancelHover];
+  [NSUserDefaults.standardUserDefaults setBool:!item.state forKey:@"DisableHover"];
 }
 - (void)buildMenu {
   NSMenu *m = [NSMenu new];
@@ -371,6 +552,7 @@ static NSArray *files(NSPasteboard *p) {
   }
   for (NSArray *pair in @[
          @[ L(@"Открыть notchk1la", @"Open notchk1la"), @"show" ],
+         @[ L(@"Открывать при наведении", @"Open on hover"), @"toggleHover:" ],
          @[ L(@"Настроить вставку по клику…", @"Set up click to paste…"), @"access" ],
          @[ L(@"Запускать при входе", @"Launch at login"), @"login:" ],
          @[ L(@"Очистить историю", @"Clear history"), @"clearHistory" ],
@@ -380,6 +562,8 @@ static NSArray *files(NSPasteboard *p) {
                                  action:NSSelectorFromString(pair[1])
                           keyEquivalent:@""];
     i.target = self;
+    if (i.action == @selector(toggleHover:))
+      i.state = ![NSUserDefaults.standardUserDefaults boolForKey:@"DisableHover"];
     if (i.action == @selector(login:))
       i.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
   }
@@ -425,7 +609,7 @@ static NSArray *files(NSPasteboard *p) {
     if (s.safeAreaInsets.top > 0)
       screen = s;
   top = MAX(24, screen.safeAreaInsets.top);
-  CGFloat w = expanded ? 462 : 180, h = expanded ? top + 216 : top + 4;
+  CGFloat w = expanded ? 482 : 180, h = expanded ? top + 216 : top + 4;
   [panel setFrame:NSMakeRect(NSMidX(screen.frame) - w / 2, NSMaxY(screen.frame) - h, w, h)
           display:YES];
   self.layer.backgroundColor =
@@ -434,16 +618,16 @@ static NSArray *files(NSPasteboard *p) {
 }
 - (void)updateTrackingAreas {
   [super updateTrackingAreas];
-  if (tracking)
-    [self removeTrackingArea:tracking];
+  if (tracking) return;
   tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
-                                          options:NSTrackingMouseEnteredAndExited |
+                                          options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved |
                                                   NSTrackingActiveAlways | NSTrackingInVisibleRect
                                             owner:self
                                          userInfo:nil];
   [self addTrackingArea:tracking];
 }
 - (void)show {
+  [self cancelHover];
   if (!expanded) {
     expanded = YES;
     [self place];
@@ -458,18 +642,42 @@ static NSArray *files(NSPasteboard *p) {
   [self performSelector:@selector(closeIfOutside) withObject:nil afterDelay:2];
 }
 - (void)closeIfOutside {
-  if (expanded && !holding && !NSPointInRect(NSEvent.mouseLocation, panel.frame)) {
+  if (expanded && !holding && ![self pointerInside]) {
     [panel resignKeyWindow];
     expanded = NO;
     [self place];
   }
 }
-- (void)mouseEntered:(NSEvent *)e {
-  if (!expanded)
-    [self show];
+- (BOOL)pointerInside {
+  NSPoint p = NSEvent.mouseLocation;
+  NSRect r = panel.frame;
+  // Include the physical top edge, which NSPointInRect normally excludes.
+  return p.x >= NSMinX(r) && p.x < NSMaxX(r) && p.y >= NSMinY(r) && p.y <= NSMaxY(r);
+}
+- (void)cancelHover {
+  [hoverTimer invalidate];
+  hoverTimer = nil;
+}
+- (BOOL)canHover {
+  return !expanded && !NSEvent.pressedMouseButtons && [self pointerInside] &&
+         ![NSUserDefaults.standardUserDefaults boolForKey:@"DisableHover"];
+}
+- (void)trackHover {
+  if (expanded || hoverTimer || ![self canHover]) return;
+  hoverTimer = [NSTimer timerWithTimeInterval:.20 target:self selector:@selector(hoverOpen:)
+                                    userInfo:nil repeats:NO];
+  [NSRunLoop.mainRunLoop addTimer:hoverTimer forMode:NSRunLoopCommonModes];
+}
+- (void)mouseEntered:(NSEvent *)e { [self trackHover]; }
+- (void)mouseMoved:(NSEvent *)e { [self trackHover]; }
+- (void)hoverOpen:(NSTimer *)timer {
+  if (timer != hoverTimer) return;
+  [self cancelHover];
+  if ([self canHover]) [self show];
 }
 - (void)mouseExited:(NSEvent *)e {
-  [self performSelector:@selector(closeIfOutside) withObject:nil afterDelay:.4];
+  if (![self pointerInside]) [self cancelHover];
+  if (expanded) [self performSelector:@selector(closeIfOutside) withObject:nil afterDelay:.4];
 }
 - (void)mouseDown:(NSEvent *)e {
   [self show];
@@ -503,7 +711,8 @@ static NSArray *files(NSPasteboard *p) {
   if (!a.count)
     return NO;
   for (NSURL *u in a)
-    add(0, true, u.path.UTF8String);
+    if (![pins containsObject:u.path])
+      add(0, true, u.path.UTF8String);
   tab = 0;
   [self refresh];
   return YES;
@@ -518,7 +727,61 @@ static NSArray *files(NSPasteboard *p) {
     [self performSelector:@selector(refresh) withObject:nil afterDelay:1.3];
   }
 }
+- (NSString *)captureDir {
+  NSString *root =
+      NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES)
+          .firstObject;
+  return [root stringByAppendingPathComponent:@"io.github.k1la0000.notchk1la/Captures"];
+}
+- (void)pruneImages:(BOOL)closing {
+  if (!captures.count)
+    return;
+  NSMutableSet *live = [NSMutableSet setWithArray:pins];
+  if (!closing)
+    for (int t = 0; t < 2; t++)
+      for (NSUInteger i = 0; i < count(t); i++) {
+        bool file;
+        const char *v = read_item(t, i, &file);
+        if (file)
+          [live addObject:@(v)];
+      }
+  for (NSString *path in captures.allObjects)
+    if (![live containsObject:path]) {
+      if ([path.stringByDeletingLastPathComponent isEqual:[self captureDir]] &&
+          [path.lastPathComponent hasPrefix:@"Clip-"])
+        unlink(path.fileSystemRepresentation);
+      [captures removeObject:path];
+    }
+}
+- (void)applicationWillTerminate:(NSNotification *)n {
+  [self pruneImages:YES];
+}
+- (void)captureImage:(NSPasteboard *)p {
+  NSData *png = [p dataForType:NSPasteboardTypePNG];
+  if (!png) {
+    NSData *data = [p dataForType:NSPasteboardTypeTIFF];
+    if (!data || data.length > 64000000)
+      return;
+    NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:data];
+    png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+  }
+  if (!png.length || png.length > 32000000)
+    return;
+  NSString *dir = [self captureDir];
+  [NSFileManager.defaultManager createDirectoryAtPath:dir
+                          withIntermediateDirectories:YES
+                                           attributes:@{NSFilePosixPermissions : @0700}
+                                                error:nil];
+  NSString *path =
+      [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"Clip-%@.png",
+                                                                     NSUUID.UUID.UUIDString]];
+  if ([png writeToFile:path options:NSDataWritingWithoutOverwriting error:nil]) {
+    [captures addObject:path];
+    add(1, true, path.UTF8String);
+  }
+}
 - (void)check:(NSTimer *)timer {
+  if (timer && !expanded) [self trackHover];
   if (guide && guideStep != 2 && AXIsProcessTrusted()) {
     [self showGuide:2];
     [self refresh];
@@ -535,11 +798,15 @@ static NSArray *files(NSPasteboard *p) {
   if (a.count) {
     for (NSURL *u in a)
       add(1, true, u.path.UTF8String);
+  } else if ([p.types containsObject:NSPasteboardTypePNG] ||
+             [p.types containsObject:NSPasteboardTypeTIFF]) {
+    [self captureImage:p];
   } else if ([p.types containsObject:NSPasteboardTypeString]) {
     NSString *s = [p stringForType:NSPasteboardTypeString];
-    if (s.length <= 65536)
+    if (s.length <= 65536 && ![textPins containsObject:s])
       add(1, false, s.UTF8String);
   }
+  [self pruneImages:NO];
   if (tab)
     [self refresh];
 }
@@ -559,8 +826,74 @@ static NSArray *files(NSPasteboard *p) {
   tab = b.tag;
   [self refresh];
 }
+- (void)savePins {
+  [NSUserDefaults.standardUserDefaults setObject:textPins forKey:@"PinnedText"];
+  [NSUserDefaults.standardUserDefaults setObject:pins forKey:@"PinnedPaths"];
+}
+- (void)pinAllFiles {
+  NSMutableOrderedSet *ordered = [NSMutableOrderedSet orderedSetWithArray:pins];
+  for (NSUInteger i = 0; i < count(tab); i++) {
+    bool file;
+    const char *v = read_item(tab, i, &file);
+    if (file)
+      [ordered addObject:@(v)];
+  }
+  pins = [ordered.array mutableCopy];
+  for (NSUInteger i = count(0); i > 0; i--) {
+    bool file;
+    const char *v = read_item(0, i - 1, &file);
+    if (file && [pins containsObject:@(v)])
+      erase(0, i - 1);
+  }
+  [self savePins];
+  tab = 0;
+  [self refresh];
+}
+- (void)pinFile:(NSButton *)b {
+  Row *row = (Row *)b.superview;
+  if ([row.value isKindOfClass:NSString.class]) {
+    NSString *value = (NSString *)row.value;
+    if ([textPins containsObject:value]) {
+      [textPins removeObject:value];
+      add(1, false, value.UTF8String);
+    } else {
+      erase(1, b.tag - textPins.count);
+      [textPins insertObject:value atIndex:0];
+    }
+    [self savePins];
+    [self refresh];
+    return;
+  }
+  NSString *path = [(NSURL *)row.value path];
+  if ([pins containsObject:path]) {
+    [pins removeObject:path];
+    add(0, true, path.UTF8String);
+  } else {
+    for (NSUInteger i = 0; i < count(0); i++) {
+      bool file;
+      const char *v = read_item(0, i, &file);
+      if (file && [path isEqual:@(v)]) {
+        erase(0, i);
+        break;
+      }
+    }
+    [pins insertObject:path atIndex:0];
+  }
+  [self savePins];
+  tab = 0;
+  [self refresh];
+}
 - (void)remove:(NSButton *)b {
-  erase(tab, b.tag);
+  if (b.tag < 0)
+    erase(tab, SIZE_MAX);
+  else if (tab && b.tag < textPins.count) {
+    [textPins removeObjectAtIndex:b.tag];
+    [self savePins];
+  } else if (!tab && b.tag < pins.count) {
+    [pins removeObjectAtIndex:b.tag];
+    [self savePins];
+  } else
+    erase(tab, b.tag - (tab ? textPins.count : pins.count));
   [self refresh];
 }
 - (void)access {
@@ -720,7 +1053,10 @@ static BOOL editable(AXUIElementRef field) {
 - (void)deliver:(id)value {
   NSPasteboard *p = NSPasteboard.generalPasteboard;
   [p clearContents];
-  if (![p writeObjects:@[ value ]]) {
+  NSData *image = [value isKindOfClass:NSURL.class] && [captures containsObject:[value path]]
+                      ? [NSData dataWithContentsOfFile:[value path]]
+                      : nil;
+  if (!(image ? [p setData:image forType:NSPasteboardTypePNG] : [p writeObjects:@[ value ]])) {
     NSBeep();
     return;
   }
@@ -732,7 +1068,7 @@ static BOOL editable(AXUIElementRef field) {
     hint.stringValue = @"";
     NSButton *link = [self button:L(@"Универсальный доступ ↗", @"Accessibility ↗")
                                in:self
-                             rect:NSMakeRect(194, top + 7, 215, 29)
+                             rect:NSMakeRect(184, top + 7, 208, 29)
                            action:@selector(access)];
     link.tag = 445;
     link.toolTip =
@@ -761,6 +1097,19 @@ static BOOL editable(AXUIElementRef field) {
   CFRelease(app);
 }
 - (void)refresh {
+  [self pruneImages:NO];
+  if (!expanded)
+    sessionImages = nil;
+  else {
+    if (!sessionImages || sessionImages.count > 100)
+      sessionImages = [NSMutableDictionary dictionary];
+    NSView *grid = self.subviews.lastObject;
+    if ([grid isKindOfClass:NSScrollView.class])
+      grid = [(NSScrollView *)grid documentView];
+    for (Row *card in grid.subviews)
+      if ([card isKindOfClass:Row.class] && card.thumb)
+        sessionImages[[(NSURL *)card.value path]] = card.thumb;
+  }
   self.subviews = @[];
   if (!expanded)
     return;
@@ -796,25 +1145,44 @@ static BOOL editable(AXUIElementRef field) {
     b.layer.backgroundColor = (tab == k ? NSColor.whiteColor : NSColor.clearColor).CGColor;
     b.contentTintColor = tab == k ? NSColor.blackColor : NSColor.whiteColor;
   }
-  NSUInteger n = count(tab);
+  NSArray *fixedItems = tab ? textPins : pins;
+  NSUInteger offset = fixedItems.count;
+  NSUInteger n = count(tab) + offset;
   NSTextField *hint =
       label(self, [NSString stringWithFormat:@"%lu%@", (unsigned long)n, n > 10 ? @"  ↓" : @""],
-            NSMakeRect(186, top + 14, 222, 19), 12);
+            NSMakeRect(186, top + 14, 206, 19), 12);
   hint.alignment = NSTextAlignmentRight;
   hint.tag = 444;
+  NSButton *all = [self button:@""
+                            in:self
+                          rect:NSMakeRect(396, top + 6, 32, 32)
+                        action:@selector(pinAllFiles)];
+  all.toolTip = L(@"Закрепить все файлы вкладки", @"Pin all files in this tab");
+  all.image = [NSImage imageWithSystemSymbolName:@"pin.fill" accessibilityDescription:all.toolTip];
+  all.imagePosition = NSImageOnly;
+  all.enabled = NO;
+  for (NSUInteger j = 0; j < count(tab); j++) {
+    bool f;
+    const char *v = read_item(tab, j, &f);
+    if (f && ![pins containsObject:@(v)]) {
+      all.enabled = YES;
+      break;
+    }
+  }
   NSButton *clearButton = [self button:@""
                                     in:self
-                                  rect:NSMakeRect(412, top + 6, 36, 32)
+                                  rect:NSMakeRect(432, top + 6, 36, 32)
                                 action:@selector(remove:)];
   clearButton.tag = -1;
-  clearButton.enabled = n > 0;
-  clearButton.toolTip = L(@"Очистить вкладку", @"Clear tab");
+  clearButton.enabled = count(tab) > 0;
+  clearButton.toolTip = offset ? L(@"Очистить незакреплённые", @"Clear unpinned")
+                               : L(@"Очистить вкладку", @"Clear tab");
   clearButton.image = [NSImage imageWithSystemSymbolName:@"trash"
                                 accessibilityDescription:clearButton.toolTip];
   clearButton.imagePosition = NSImageOnly;
   clearButton.symbolConfiguration =
       [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightMedium];
-  NSRect viewport = NSMakeRect(14, top + 49, 434, 151);
+  NSRect viewport = NSMakeRect(14, top + 49, 454, 151);
   Canvas *doc = [[Canvas alloc] initWithFrame:viewport];
   if (n <= 10) {
     [self addSubview:doc];
@@ -835,15 +1203,14 @@ static BOOL editable(AXUIElementRef field) {
     label(doc,
           tab ? L(@"Скопируйте текст или файл", @"Copy text or a file")
               : L(@"＋   Перетащите файлы сюда", @"＋   Drop files here"),
-          NSMakeRect(0, 65, 434, 22), 14)
+          NSMakeRect(0, 65, 454, 22), 14)
         .alignment = NSTextAlignmentCenter;
   }
   __weak Shelf *weakSelf = self;
   for (NSUInteger i = 0; i < n; i++) {
-    bool file;
-    NSString *s = @(read_item(tab, i, &file));
-    Row *row =
-        [[Row alloc] initWithFrame:NSMakeRect((i % 5) * (n > 10 ? 83 : 88), (i / 5) * 79, 81, 72)];
+    bool file = !tab;
+    NSString *s = i < offset ? fixedItems[i] : @(read_item(tab, i - offset, &file));
+    Row *row = [[Row alloc] initWithFrame:NSMakeRect((i % 5) * 88, (i / 5) * 79, 81, 72)];
     [doc addSubview:row];
     row.wantsLayer = YES;
     row.layer.cornerRadius = 13;
@@ -866,16 +1233,39 @@ static BOOL editable(AXUIElementRef field) {
     preview.kind = file ? (ext.length && ext.length <= 5 ? ext : @"FILE")
                         : ([s.lowercaseString hasPrefix:@"http"] ? @"↗" : @"Aa");
     [row addSubview:preview];
+    if (file)
+      [row prepareMedia:(NSURL *)row.value fallback:preview cached:sessionImages[s]];
     NSTextField *title = label(row, name, NSMakeRect(4, 50, 73, 17), 11);
     title.font = [NSFont systemFontOfSize:11];
     title.textColor = NSColor.whiteColor;
     title.alignment = NSTextAlignmentCenter;
     if (file)
       title.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    NSButton *x = [self button:@"×"
-                            in:row
-                          rect:NSMakeRect(62, 0, 19, 19)
-                        action:@selector(remove:)];
+    NSButton *x = [self button:@"" in:row rect:NSMakeRect(59, 4, 18, 18) action:@selector(remove:)];
+    {
+      BOOL fixed = [(file ? pins : textPins) containsObject:s];
+      NSButton *pin = [self button:@""
+                                in:row
+                              rect:NSMakeRect(4, 4, 18, 18)
+                            action:@selector(pinFile:)];
+      pin.tag = i;
+      pin.toolTip = fixed  ? L(@"Открепить", @"Unpin")
+                    : file ? L(@"Закрепить в файлах", @"Pin to Files")
+                           : L(@"Сохранить текст на этом Mac", @"Save text on this Mac");
+      pin.image = [NSImage imageWithSystemSymbolName:fixed ? @"pin.fill" : @"pin"
+                            accessibilityDescription:pin.toolTip];
+      pin.symbolConfiguration =
+          [NSImageSymbolConfiguration configurationWithPointSize:11 weight:NSFontWeightMedium];
+      pin.imagePosition = NSImageOnly;
+      pin.contentTintColor = fixed ? NSColor.systemYellowColor : NSColor.whiteColor;
+      pin.alphaValue = fixed ? 1 : .6;
+    }
+    x.image = [NSImage imageWithSystemSymbolName:@"xmark"
+                        accessibilityDescription:L(@"Убрать", @"Remove")];
+    x.imagePosition = NSImageOnly;
+    x.symbolConfiguration =
+        [NSImageSymbolConfiguration configurationWithPointSize:10 weight:NSFontWeightSemibold];
+    x.contentTintColor = NSColor.whiteColor;
     x.tag = i;
     x.alphaValue = .58;
   }

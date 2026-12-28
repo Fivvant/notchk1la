@@ -13,7 +13,7 @@ Drag files from different Finder folders to the top of your screen. Open a chat 
 
 ## Install
 
-**[Download the Apple Silicon DMG](https://github.com/K1la0000/notchk1la/releases/download/v0.2.1/notchk1la-0.2.1-arm64.dmg)** · [Release notes and SHA-256](https://github.com/K1la0000/notchk1la/releases/tag/v0.2.1)
+**[Download the Apple Silicon DMG](https://github.com/K1la0000/notchk1la/releases/download/v0.3.0/notchk1la-0.3.0-arm64.dmg)** · [Release notes and SHA-256](https://github.com/K1la0000/notchk1la/releases/tag/v0.3.0)
 
 Open the disk image, drag the app into Applications and launch it there. The build targets macOS 13 or later and was tested on macOS 27. The app is ad hoc signed and has not been notarized by Apple. macOS may block the first launch. You can also build from source.
 
@@ -27,13 +27,16 @@ The interface follows your preferred language on first launch. Use the tray icon
 | Drop a file | Keep a reference to the original |
 | Hover over a card | Read the full filename or scroll through the text |
 | Click a card | Copy it and send ⌘V if an editable field is detected |
-| Click × or the trash icon | Remove one entry or clear the tab. Original files stay on disk |
+| Hover over a photo or video | See a larger image or a muted video loop |
+| Click a card’s pin | Pin a file to Files or a text snippet or link to Clips |
+| Click the pin beside the trash icon | Pin all files from the current tab to Files |
+| Click × or the trash icon | Remove one card or clear unpinned entries. Original files stay on disk |
 
-Each tab holds up to 50 entries. Scrolling starts at 11 cards. If you move an original file, add it again.
+Each tab holds up to 50 temporary entries. Pins appear first. If you move an original file, add it again. Turn off **Open on hover** in the tray menu to open the shelf only by clicking or dragging files.
 
 ## Privacy
 
-History stays in memory until you quit. The app reads the current clipboard on launch and does not upload history. Blank text and entries over 64 KiB in UTF-8 are skipped.
+Pinned text and file paths persist in local preferences. Avoid pinning secrets. Clipboard images are saved as PNG files in <code>~/Library/Application Support/io.github.k1la0000.notchk1la/Captures</code>. Unpinned copies are deleted on normal exit. The app reads the current clipboard on launch and does not upload history. Blank text and entries over 64 KiB in UTF-8 are skipped.
 
 History stays active while the app runs. Some apps mark sensitive items, but the filter cannot identify every password.
 

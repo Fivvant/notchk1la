@@ -19,6 +19,15 @@ fn main() {
     );
     println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
     println!("cargo:rustc-link-lib=framework=AppKit");
+    for lib in [
+        "AVFoundation",
+        "CoreMedia",
+        "ImageIO",
+        "CoreGraphics",
+        "QuartzCore",
+    ] {
+        println!("cargo:rustc-link-lib=framework={lib}");
+    }
     println!("cargo:rustc-link-lib=framework=ApplicationServices");
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=ServiceManagement");
